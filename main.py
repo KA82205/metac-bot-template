@@ -40,6 +40,7 @@ from forecasting_tools import (
     clean_indents,
     structure_output,
 )
+from guards import clamp_binary, floor_option_probabilities
 from integrations.keenable_searcher import KeenableSearcher
 
 dotenv.load_dotenv()
@@ -253,7 +254,8 @@ class FallTemplateBot2026(ForecastBot):
             num_validation_samples=self._structure_output_validation_samples,
             additional_instructions=parsing_instructions,
         )
-        decimal_pred = max(0.01, min(0.99, binary_prediction.prediction_in_decimal))
+        # Cap at 3% to 97% (see guards.py) so one overconfident miss can't cost a season.
+        decimal_pred = clamp_binary(binary_prediction.prediction_in_decimal)
 
         logger.info(
             f"Forecasted URL {question.page_url} with prediction: {decimal_pred}."
@@ -329,6 +331,16 @@ class FallTemplateBot2026(ForecastBot):
             num_validation_samples=self._structure_output_validation_samples,
             additional_instructions=parsing_instructions,
         )
+
+        # Keep every option above a small floor (see guards.py), so one
+        # overconfident miss can't cost a season.
+        floored_probabilities = floor_option_probabilities(
+            [option.probability for option in predicted_option_list.predicted_options]
+        )
+        for option, probability in zip(
+            predicted_option_list.predicted_options, floored_probabilities
+        ):
+            option.probability = probability
 
         logger.info(
             f"Forecasted URL {question.page_url} with prediction: {predicted_option_list}."
